@@ -39,26 +39,57 @@ public class TextRenderer {
 	private static java.util.HashMap<android.graphics.Typeface, android.text.TextPaint> sTextPaintCollection =
 						new java.util.HashMap<android.graphics.Typeface, android.text.TextPaint>();
 
-	private static Boolean _isHighContrastTextRet = null;
+	/**
+	 * Names of the AccessibilityManager method that reports the "high contrast text" setting.
+	 * Android 16 (API 36) made it public as isHighContrastTextEnabled() and removed the hidden
+	 * isHighTextContrastEnabled() that earlier versions have.
+	 */
+	private static final String[] HIGH_CONTRAST_TEXT_GETTERS = { "isHighContrastTextEnabled", "isHighTextContrastEnabled" };
+
+	/** The above method found on this device, or null if none. Looked up once. */
+	private static java.lang.reflect.Method sHighContrastTextGetter = null;
+
+	/** Set true once the above method has been looked up. */
+	private static boolean sHighContrastTextGetterLookedUp = false;
+
+	/**
+	 * Determines if the accessibility "high contrast text" setting ("Outline text" on Android 16) is on.
+	 * Android then draws a dark outline or box behind light text, which must not end up in the alpha mask.
+	 * <p>
+	 * Read on every call, since the user can change the setting while the app is running.
+	 * @return Returns true if the setting is on. Returns false if it is off or cannot be determined.
+	 */
 	private boolean isHighContrastTextEnabled() {
-		if(_isHighContrastTextRet == null) {
-			try {
-				android.view.accessibility.AccessibilityManager accessibilityManager = (android.view.accessibility.AccessibilityManager) fContext.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
-				java.lang.reflect.Method isHighContrast = accessibilityManager.getClass().getMethod("isHighTextContrastEnabled");
-				Object result = isHighContrast.invoke(accessibilityManager);
-				if (result instanceof Boolean) {
-					_isHighContrastTextRet = (boolean) result;
+		try {
+			android.view.accessibility.AccessibilityManager accessibilityManager = (android.view.accessibility.AccessibilityManager) fContext.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
+			if (accessibilityManager == null) {
+				return false;
+			}
+			synchronized (TextRenderer.class) {
+				if (!sHighContrastTextGetterLookedUp) {
+					sHighContrastTextGetterLookedUp = true;
+					for (String name : HIGH_CONTRAST_TEXT_GETTERS) {
+						try {
+							sHighContrastTextGetter = accessibilityManager.getClass().getMethod(name);
+							break;
+						}
+						catch (NoSuchMethodException ex) {
+							// Not this Android version's name. Try the next one.
+						}
+					}
+					if (sHighContrastTextGetter == null) {
+						android.util.Log.w("Corona", "Unable to determine the high contrast text accessibility setting");
+					}
 				}
 			}
-			catch (Throwable e) {
-				android.util.Log.e("Corona", "Error while determining high contrast text accessibility setting", e);
-			}
-			if(_isHighContrastTextRet == null) {
-				_isHighContrastTextRet = false;
+			if (sHighContrastTextGetter != null) {
+				return Boolean.TRUE.equals(sHighContrastTextGetter.invoke(accessibilityManager));
 			}
 		}
-
-		return _isHighContrastTextRet;
+		catch (Throwable e) {
+			android.util.Log.e("Corona", "Error while determining high contrast text accessibility setting", e);
+		}
+		return false;
 	}
 
 	/**
